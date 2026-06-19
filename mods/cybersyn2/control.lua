@@ -96,6 +96,8 @@ remote.add_interface("cybersyn2", _G.cs2.remote_api)
 
 require("scripts.commands")
 
+require("scripts.stacker-scanner")
+
 -- Main should run last.
 require("scripts.main")
 

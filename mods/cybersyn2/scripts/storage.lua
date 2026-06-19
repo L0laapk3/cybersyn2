@@ -97,6 +97,8 @@ local function clear_storage()
 	storage.alerts_by_entity = {}
 	storage.views = {}
 	storage.entities_being_destroyed = {}
+	storage.stacker_viable_segments = {}
+	storage.stacker_new_viable_segments = {}
 end
 _G.__clear_storage = clear_storage
 

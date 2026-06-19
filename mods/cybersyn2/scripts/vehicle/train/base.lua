@@ -386,6 +386,12 @@ function Train:is_available()
 	-- Interrupted trains are not available
 	local schedule = lua_train.get_schedule()
 	if get_schedule_state(schedule) then return false end
+
+	-- Trains not in viable stacker segments are not available
+	if not cs2.is_train_available_stacker(lua_train) then
+		return false
+	end
+
 	return true
 end
 
