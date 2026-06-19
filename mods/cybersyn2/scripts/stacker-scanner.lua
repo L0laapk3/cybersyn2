@@ -27,7 +27,7 @@ end
 --- Get the furthest reserved rail end of a train
 local function get_train_furthest_reserved_re(re, path)
 	if path then
-		for i = path.current + 1, path.size - 1 do -- follow reserved path
+		for i = path.current + 1, path.size do -- follow reserved path
 			if path.rails[i - 1] == re.rail then
 				for _, dir in pairs(CONNECTION_DIRECTIONS) do
 					local next_re = re.make_copy()
@@ -45,6 +45,14 @@ local function get_train_furthest_reserved_re(re, path)
 		end
 	end
 
+	rendering.draw_circle({
+		color = { 0, 1, 1 },
+		width = 3,
+		radius = 0.5,
+		target = re.location.position,
+		surface = re.rail.surface,
+		time_to_live = 60,
+	})
 	return re
 end
 
@@ -83,9 +91,46 @@ local function add_to_front(re) -- assumes re.valid
 	end
 end
 
+
+local function taint_block(prev_re) -- assumes prev_re is at the beginning of a segment
+	local re2 = prev_re.make_copy()
+	re2.flip_direction()
+	storage.stacker_new_viable_segments[key(re2)] = true
+	prev_re.move_to_segment_end()
+	if debug_render then
+		local rails = prev_re.rail.get_rail_segment_rails(prev_re.direction)
+		for _, rail in pairs(rails) do
+			rendering.draw_line({
+				color = { 0, 1, 1 },
+				width = 3,
+				from = rail.get_rail_end(FRONT).location.position,
+				to = rail.get_rail_end(BACK).location.position,
+				surface = rail.surface,
+				time_to_live = 60,
+			})
+		end
+	end
+	for _, dir in pairs(CONNECTION_DIRECTIONS) do
+		local re = prev_re.make_copy()
+		if re.move_forward(dir) then
+			local forward_signal = get_signals_from_last_rail(re, prev_re, true)  -- forward = towards station
+			local reverse_signal = get_signals_from_last_rail(re, prev_re, false) -- reverse = how we're walking
+			if forward_signal and forward_signal.type == "rail-signal" then
+				goto continue_dir
+			end
+			if reverse_signal and not forward_signal then
+				goto continue_dir
+			end
+			taint_block(re)
+		end
+	::continue_dir::
+	end
+
+end
+
+local processed = 0
 local function scan_tick()
 	local budget = 50
-	local processed = 0
 	while budget > 0 and next(front) do
 		budget = budget - 1
 		processed = processed + 1
@@ -97,12 +142,11 @@ local function scan_tick()
 				if re.move_forward(dir) then
 					local stop = re.rail.get_rail_segment_stop(flip(re.direction))
 					if stop then -- always end on a station: if it is depot should end for sure, if it is not depot it was already scanned anyway. (mark the station sections themselves as viable)
-						re.flip_direction()
-						storage.stacker_new_viable_segments[key(re)] = true
+						taint_block(re)
 					else
-						local forward_signal = get_signals_from_last_rail(re, prev_re, false) -- forward = towards station
-						local reverse_signal = get_signals_from_last_rail(re, prev_re, true) -- reverse = how we're walking
-						if reverse_signal or not forward_signal then -- dont travel away from back of station on one way signal
+						local forward_signal = get_signals_from_last_rail(re, prev_re, true)  -- forward = towards station
+						local reverse_signal = get_signals_from_last_rail(re, prev_re, false) -- reverse = how we're walking
+						if forward_signal or not reverse_signal then -- dont travel away from back of station on one way signal
 							add_to_front(re)
 						end
 					end
@@ -113,6 +157,9 @@ local function scan_tick()
 	if not next(front) then
 		storage.stacker_viable_segments = storage.stacker_new_viable_segments
 		storage.stacker_new_viable_segments = {}
+		-- if debug_render then
+			-- game.print("Stacker viable segments: " .. table_size(storage.stacker_viable_segments) .. " (processed " .. processed .. ")")
+		-- end
 
 		-- local count = 0
 		-- for _, _ in pairs(storage.stacker_viable_segments) do count = count + 1 end
@@ -139,6 +186,7 @@ end
 
 function rescan_all()
 	storage.stacker_new_viable_segments = {}
+	processed = 0
 	-- Seed the taint from every cs2 train stop in the world. A station
 	-- sits at one end of its rail segment; the segment is reachable to that
 	-- station, so it is tainted, and we begin walking upstream from it.
@@ -186,14 +234,15 @@ _G.cs2.is_train_available_stacker = is_train_available
 -- on adding a travel direction to a segment by adding/removing a signal
 -- on adding a cs2 station
 local function added_rails(rails)
-
+	-- TODO: incremental update: if placed rail attaches to tainted area, add it to the front
 end
 
 -- on destroy of rails
 -- on removing a travel direction from a segment by adding/removing a signal
---
+-- on removing a cs2 station
 local function removed_rails(rails)
-
+	-- TODO: incremental update: untaint and run a pathfinder on every intersection until a cs2 station can be reached
+	rescan_all()
 end
 
 
